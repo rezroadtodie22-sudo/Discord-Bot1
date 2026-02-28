@@ -1,0 +1,166 @@
+// ============================================
+// LSPD Discord Bot - FiveM RP Server
+// Erstellt für deinen GTA/FiveM RP Server
+// ============================================
+// INSTALLATION:
+// 1. npm init -y
+// 2. npm install discord.js dotenv
+// 3. Erstelle .env Datei mit BOT_TOKEN=dein_token
+// 4. node bot.js
+// ============================================
+
+require('dotenv').config();
+const { Client, GatewayIntentBits, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, SlashCommandBuilder, REST, Routes } = require('discord.js');
+
+const client = new Client({
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages]
+});
+
+const RANKS = ['Rekrut', 'Anwärter', 'Officer', 'Senior Officer', 'Corporal', 'Sergeant', 'Lieutenant', 'Captain', 'Major', 'Chief'];
+
+// Slash Commands registrieren
+const commands = [
+  new SlashCommandBuilder().setName('rank').setDescription('Rang eines Beamten ändern').addUserOption(o => o.setName('beamter').setDescription('Der Beamte').setRequired(true)).addStringOption(o => o.setName('aktion').setDescription('Befördern oder Degradieren').setRequired(true).addChoices({name:'Befördern',value:'up'},{name:'Degradieren',value:'down'})).addStringOption(o => o.setName('grund').setDescription('Begründung').setRequired(true)),
+  new SlashCommandBuilder().setName('sanktion').setDescription('Sanktion ausstellen').addUserOption(o => o.setName('beamter').setDescription('Der Beamte').setRequired(true)).addStringOption(o => o.setName('typ').setDescription('Art der Sanktion').setRequired(true).addChoices({name:'Verwarnung',value:'Verwarnung'},{name:'Verweis',value:'Verweis'},{name:'Suspension',value:'Suspension'},{name:'Entlassung',value:'Entlassung'})).addStringOption(o => o.setName('grund').setDescription('Begründung').setRequired(true)),
+  new SlashCommandBuilder().setName('meldung').setDescription('Meldeaufforderung senden').addUserOption(o => o.setName('beamter').setDescription('Der Beamte').setRequired(true)).addStringOption(o => o.setName('grund').setDescription('Grund').setRequired(true)).addStringOption(o => o.setName('frist').setDescription('Frist (z.B. 24.03.2025)').setRequired(true)),
+  new SlashCommandBuilder().setName('update').setDescription('Unit Update posten').addStringOption(o => o.setName('titel').setDescription('Titel').setRequired(true)).addStringOption(o => o.setName('inhalt').setDescription('Inhalt').setRequired(true)).addStringOption(o => o.setName('kategorie').setDescription('Kategorie').setRequired(true).addChoices({name:'Allgemein',value:'Allgemein'},{name:'Einsatz',value:'Einsatz'},{name:'Training',value:'Training'},{name:'Regeländerung',value:'Regeländerung'},{name:'Ankündigung',value:'Ankündigung'})),
+  new SlashCommandBuilder().setName('panel').setDescription('Management Panel anzeigen'),
+];
+
+// Beim Start Commands registrieren
+client.once('ready', async () => {
+  console.log(`✅ Bot eingeloggt als ${client.user.tag}`);
+  const rest = new REST({ version: '10' }).setToken(process.env.BOT_TOKEN);
+  await rest.put(Routes.applicationCommands(client.user.id), { body: commands.map(c => c.toJSON()) });
+  console.log('✅ Commands registriert!');
+});
+
+// Farben und Emojis
+const SANCTION_COLORS = { Verwarnung: 0xFFA500, Verweis: 0xFF6600, Suspension: 0xFF0000, Entlassung: 0x8B0000 };
+const SANCTION_EMOJIS = { Verwarnung: '⚠️', Verweis: '🟠', Suspension: '🚫', Entlassung: '❌' };
+const CAT_EMOJIS = { Allgemein: '📢', Einsatz: '🚨', Training: '🎯', Regeländerung: '📜', Ankündigung: '📣' };
+
+client.on('interactionCreate', async interaction => {
+  if (!interaction.isChatInputCommand()) return;
+
+  // RANK ÄNDERUNG
+  if (interaction.commandName === 'rank') {
+    const beamter = interaction.options.getUser('beamter');
+    const aktion = interaction.options.getString('aktion');
+    const grund = interaction.options.getString('grund');
+    const isUp = aktion === 'up';
+
+    const embed = new EmbedBuilder()
+      .setTitle(isUp ? '🎖️ BEFÖRDERUNG' : '⬇️ DEGRADIERUNG')
+      .setColor(isUp ? 0x00FF00 : 0xFF0000)
+      .addFields(
+        { name: '👤 Beamter', value: `<@${beamter.id}>`, inline: true },
+        { name: '📋 Aktion', value: isUp ? '✅ Befördert' : '❌ Degradiert', inline: true },
+        { name: '📝 Grund', value: grund },
+        { name: '✍️ Ausgestellt von', value: `<@${interaction.user.id}>`, inline: true },
+        { name: '📅 Datum', value: new Date().toLocaleDateString('de-DE'), inline: true }
+      )
+      .setThumbnail(beamter.displayAvatarURL())
+      .setTimestamp();
+
+    await interaction.reply({ embeds: [embed] });
+  }
+
+  // SANKTION
+  if (interaction.commandName === 'sanktion') {
+    const beamter = interaction.options.getUser('beamter');
+    const typ = interaction.options.getString('typ');
+    const grund = interaction.options.getString('grund');
+
+    const embed = new EmbedBuilder()
+      .setTitle(`${SANCTION_EMOJIS[typ]} SANKTION – ${typ.toUpperCase()}`)
+      .setColor(SANCTION_COLORS[typ] || 0xFF6600)
+      .addFields(
+        { name: '👤 Beamter', value: `<@${beamter.id}>`, inline: true },
+        { name: '⚖️ Sanktion', value: typ, inline: true },
+        { name: '📝 Begründung', value: grund },
+        { name: '✍️ Ausgestellt von', value: `<@${interaction.user.id}>`, inline: true },
+        { name: '📅 Datum', value: new Date().toLocaleDateString('de-DE'), inline: true }
+      )
+      .setThumbnail(beamter.displayAvatarURL())
+      .setTimestamp();
+
+    await interaction.reply({ embeds: [embed] });
+  }
+
+  // MELDEAUFFORDERUNG
+  if (interaction.commandName === 'meldung') {
+    const beamter = interaction.options.getUser('beamter');
+    const grund = interaction.options.getString('grund');
+    const frist = interaction.options.getString('frist');
+
+    const embed = new EmbedBuilder()
+      .setTitle('🔔 MELDEAUFFORDERUNG')
+      .setColor(0xFFD700)
+      .setDescription(`<@${beamter.id}> Du wirst hiermit aufgefordert, dich zu melden!`)
+      .addFields(
+        { name: '👤 Beamter', value: `<@${beamter.id}>`, inline: true },
+        { name: '📋 Grund', value: grund },
+        { name: '⏰ Frist', value: frist, inline: true },
+        { name: '✍️ Ausgestellt von', value: `<@${interaction.user.id}>`, inline: true }
+      )
+      .setThumbnail(beamter.displayAvatarURL())
+      .setTimestamp();
+
+    await interaction.reply({ embeds: [embed] });
+  }
+
+  // UNIT UPDATE
+  if (interaction.commandName === 'update') {
+    const titel = interaction.options.getString('titel');
+    const inhalt = interaction.options.getString('inhalt');
+    const kategorie = interaction.options.getString('kategorie');
+    const emoji = CAT_EMOJIS[kategorie] || '📢';
+
+    const embed = new EmbedBuilder()
+      .setTitle(`${emoji} UNIT UPDATE – ${kategorie.toUpperCase()}`)
+      .setColor(0x5865F2)
+      .addFields(
+        { name: titel, value: inhalt },
+        { name: '✍️ Gepostet von', value: `<@${interaction.user.id}>`, inline: true },
+        { name: '📅 Datum', value: new Date().toLocaleDateString('de-DE'), inline: true }
+      )
+      .setTimestamp();
+
+    await interaction.reply({ embeds: [embed] });
+  }
+
+  // PANEL mit Buttons
+  if (interaction.commandName === 'panel') {
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('btn_rank').setLabel('Rang ändern').setStyle(ButtonStyle.Success).setEmoji('🎖️'),
+      new ButtonBuilder().setCustomId('btn_sanktion').setLabel('Sanktion').setStyle(ButtonStyle.Danger).setEmoji('⚠️'),
+      new ButtonBuilder().setCustomId('btn_meldung').setLabel('Meldung').setStyle(ButtonStyle.Primary).setEmoji('🔔'),
+      new ButtonBuilder().setCustomId('btn_update').setLabel('Unit Update').setStyle(ButtonStyle.Secondary).setEmoji('📢'),
+    );
+
+    const embed = new EmbedBuilder()
+      .setTitle('🚔 LSPD Command Panel')
+      .setDescription('Wähle eine Aktion aus:')
+      .setColor(0x3498DB)
+      .setTimestamp();
+
+    await interaction.reply({ embeds: [embed], components: [row] });
+  }
+});
+
+// Button Interaktionen
+client.on('interactionCreate', async interaction => {
+  if (!interaction.isButton()) return;
+  const hints = {
+    btn_rank: '> Nutze: `/rank @beamter [befördern/degradieren] [grund]`',
+    btn_sanktion: '> Nutze: `/sanktion @beamter [typ] [grund]`',
+    btn_meldung: '> Nutze: `/meldung @beamter [grund] [frist]`',
+    btn_update: '> Nutze: `/update [titel] [inhalt] [kategorie]`',
+  };
+  if (hints[interaction.customId]) {
+    await interaction.reply({ content: hints[interaction.customId], ephemeral: true });
+  }
+});
+
+client.login(process.env.BOT_TOKEN);
